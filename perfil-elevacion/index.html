@@ -121,9 +121,7 @@ body.lock{overflow:hidden}
   font:inherit;font-size:.82rem;line-height:1.2;padding:7px 10px;border-radius:999px;cursor:pointer;
   background:var(--bg);color:var(--text);border:1.5px solid var(--line);
 }
-.places{grid-column:2;margin-top:0}
-.places button{border-color:#3a4752}
-.places button small{display:none}
+.places{grid-column:2;width:100%;background:var(--field);color:var(--text);border:1.5px solid var(--line);border-radius:9px;padding:9px 10px;font:inherit;font-size:.92rem}
 .bases button:hover{border-color:var(--blue)}
 .bases button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#10151a;font-weight:700}
 .bases button span{color:var(--dim);margin-left:4px}
@@ -149,14 +147,13 @@ body.lock{overflow:hidden}
     <div class="pt">
       <span class="dot a" aria-hidden="true">A</span>
       <input type="text" id="inA" placeholder="Punto A: dirección o coordenadas" autocomplete="off" aria-label="Punto A">
-      <div class="bases places" id="pA" role="group" aria-label="Puntos guardados para A"></div>
       <div class="sec"><button class="lnk" type="button" data-loc="A">Usar mi ubicación</button></div>
       <div class="cands" id="cA"></div>
     </div>
     <div class="pt">
       <span class="dot b" aria-hidden="true">B</span>
       <input type="text" id="inB" placeholder="Punto B: dirección o coordenadas" autocomplete="off" aria-label="Punto B">
-      <div class="bases places" id="pB" role="group" aria-label="Puntos guardados para B"></div>
+      <select class="places" id="pB" aria-label="Elegir una base para B"></select>
       <div class="sec"><button class="lnk" type="button" data-loc="B">Usar mi ubicación</button></div>
       <div class="cands" id="cB"></div>
     </div>
@@ -960,19 +957,21 @@ var PLACES = [
   { name: 'Base Telecor',       lat: -31.380780445943348, lon: -64.225343995114 },
   { name: 'Base La Calera',     lat: -31.359021992244596, lon: -64.3410447249492 }
 ];
-['A', 'B'].forEach(function(w){
-  var box = $('p' + w);
-  PLACES.forEach(function(x){
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = '📍 ' + x.name.replace(/^Base /, '');
-    b.title = x.name + ' (' + fmtCoord(x) + ')';
-    b.addEventListener('click', function(){
-      setPoint(w, { lat: x.lat, lon: x.lon, label: null, text: x.name });
-      maybeAuto();
-    });
-    box.appendChild(b);
-  });
+var pSel = $('pB');
+var ph = document.createElement('option');
+ph.value = ''; ph.textContent = '📍 Elegir una base…';
+pSel.appendChild(ph);
+PLACES.forEach(function(x, i){
+  var o = document.createElement('option');
+  o.value = String(i); o.textContent = x.name.replace(/^Base /, '');
+  pSel.appendChild(o);
+});
+pSel.addEventListener('change', function(){
+  var x = PLACES[parseInt(pSel.value, 10)];
+  pSel.value = '';
+  if (!x) return;
+  setPoint('B', { lat: x.lat, lon: x.lon, label: null, text: x.name });
+  maybeAuto();
 });
 /* Bases de GSA con la altura de su torre o mástil (m sobre el suelo) */
 var BASES = [
