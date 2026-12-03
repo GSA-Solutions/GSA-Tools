@@ -8,8 +8,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Perfil de elevación</title>
 <meta name="theme-color" content="#11161b">
-<link rel="icon" type="image/png" sizes="192x192" href="../icon-192.png">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Perfil">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{
@@ -117,6 +121,9 @@ body.lock{overflow:hidden}
   font:inherit;font-size:.82rem;line-height:1.2;padding:7px 10px;border-radius:999px;cursor:pointer;
   background:var(--bg);color:var(--text);border:1.5px solid var(--line);
 }
+.places{grid-column:2;margin-top:0}
+.places button{border-color:#3a4752}
+.places button small{display:none}
 .bases button:hover{border-color:var(--blue)}
 .bases button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#10151a;font-weight:700}
 .bases button span{color:var(--dim);margin-left:4px}
@@ -142,12 +149,14 @@ body.lock{overflow:hidden}
     <div class="pt">
       <span class="dot a" aria-hidden="true">A</span>
       <input type="text" id="inA" placeholder="Punto A: dirección o coordenadas" autocomplete="off" aria-label="Punto A">
+      <div class="bases places" id="pA" role="group" aria-label="Puntos guardados para A"></div>
       <div class="sec"><button class="lnk" type="button" data-loc="A">Usar mi ubicación</button></div>
       <div class="cands" id="cA"></div>
     </div>
     <div class="pt">
       <span class="dot b" aria-hidden="true">B</span>
       <input type="text" id="inB" placeholder="Punto B: dirección o coordenadas" autocomplete="off" aria-label="Punto B">
+      <div class="bases places" id="pB" role="group" aria-label="Puntos guardados para B"></div>
       <div class="sec"><button class="lnk" type="button" data-loc="B">Usar mi ubicación</button></div>
       <div class="cands" id="cB"></div>
     </div>
@@ -941,6 +950,30 @@ $('csv').addEventListener('click', descargarCSV);
 Array.prototype.forEach.call(document.querySelectorAll('[data-loc]'), function(b){
   b.addEventListener('click', function(){ miUbicacion(b.getAttribute('data-loc')); });
 });
+/* Puntos guardados (accesos directos). Editá lat/lon acá si hace falta. */
+var PLACES = [
+  { name: 'Base IJCV',          lat: -31.413920159448647, lon: -64.21699192884176 },
+  { name: 'Base Torre Ángela',  lat: -31.415554837982775, lon: -64.18916972023791 },
+  { name: 'Base CDSIA',         lat: -31.413922590745,    lon: -64.17851904233531 },
+  { name: 'Base Sabattini',     lat: -31.433309519645647, lon: -64.14522122583652 },
+  { name: 'Base Alto Villa Sol',lat: -31.391916086699084, lon: -64.2636275854054 },
+  { name: 'Base Telecor',       lat: -31.380780445943348, lon: -64.225343995114 },
+  { name: 'Base La Calera',     lat: -31.359021992244596, lon: -64.3410447249492 }
+];
+['A', 'B'].forEach(function(w){
+  var box = $('p' + w);
+  PLACES.forEach(function(x){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '📍 ' + x.name.replace(/^Base /, '');
+    b.title = x.name + ' (' + fmtCoord(x) + ')';
+    b.addEventListener('click', function(){
+      setPoint(w, { lat: x.lat, lon: x.lon, label: null, text: x.name });
+      maybeAuto();
+    });
+    box.appendChild(b);
+  });
+});
 /* Bases de GSA con la altura de su torre o mástil (m sobre el suelo) */
 var BASES = [
   { name: 'Alto Villa Sol', h: 53 },
@@ -982,6 +1015,7 @@ if (window.ResizeObserver) new ResizeObserver(draw).observe(cv); else window.add
 initMap();
 
 })();
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) window.addEventListener("load", function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
 </script>
 </body>
 </html>
