@@ -164,15 +164,14 @@ body.lock{overflow:hidden}
         <div>
           <label for="hA">Altura en A (m)</label>
           <input type="text" inputmode="decimal" id="hA" placeholder="Ej: 15" autocomplete="off">
-          <div class="bases" id="bA" role="group" aria-label="Bases para A"></div>
         </div>
         <div>
           <label for="hB">Altura en B (m)</label>
           <input type="text" inputmode="decimal" id="hB" placeholder="Ej: 20" autocomplete="off">
-          <div class="bases" id="bB" role="group" aria-label="Bases para B"></div>
+          <select class="places" id="bB" aria-label="Elegir una base para la altura de B"></select>
         </div>
       </div>
-      <p class="antnote">Metros sobre el suelo. Tocá una base para cargar su altura, o escribí otra. Si completás solo una, la otra cuenta como 0 m. Si las dejás vacías, ves solo el perfil.</p>
+      <p class="antnote">Metros sobre el suelo. En B podés elegir una base de la lista para cargar su altura, o escribir otra. Si completás solo una, la otra cuenta como 0 m. Si las dejás vacías, ves solo el perfil.</p>
     </details>
     <div class="actions">
       <button class="btn" type="button" id="go">Calcular perfil</button>
@@ -915,8 +914,6 @@ function invertir(){
   var tha = $('hA').value;
   $('hA').value = $('hB').value;
   $('hB').value = tha;
-  markBases('A');
-  markBases('B');
   state.A = state.B;
   state.B = a;
   $('cA').innerHTML = '';
@@ -979,30 +976,24 @@ var BASES = [
   { name: 'Torre Ángela', h: 110 },
   { name: 'Sabattini', h: 25 },
   { name: 'Telecor', h: 100 },
-  { name: 'IJCV', h: 25 }
+  { name: 'IJCV', h: 25 },
+  { name: 'La Calera', h: 11 }
 ];
-function markBases(w){
-  var cur = parseFloat($('h' + w).value.replace(',', '.'));
-  Array.prototype.forEach.call($('b' + w).children, function(b){
-    b.setAttribute('aria-pressed', String(isFinite(cur) && cur === Number(b.getAttribute('data-h'))));
-  });
-}
-['A', 'B'].forEach(function(w){
-  var box = $('b' + w);
-  BASES.forEach(function(x){
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('data-h', x.h);
-    b.setAttribute('aria-pressed', 'false');
-    b.innerHTML = x.name + '<span>' + x.h + ' m</span>';
-    b.addEventListener('click', function(){
-      $('h' + w).value = String(x.h);
-      markBases(w);
-      refreshLos();
-    });
-    box.appendChild(b);
-  });
-  $('h' + w).addEventListener('input', function(){ markBases(w); });
+var bSel = $('bB');
+var bph = document.createElement('option');
+bph.value = ''; bph.textContent = '📏 Elegir una base…';
+bSel.appendChild(bph);
+BASES.forEach(function(x, i){
+  var o = document.createElement('option');
+  o.value = String(i); o.textContent = x.name + ' — ' + x.h + ' m';
+  bSel.appendChild(o);
+});
+bSel.addEventListener('change', function(){
+  var x = BASES[parseInt(bSel.value, 10)];
+  bSel.value = '';
+  if (!x) return;
+  $('hB').value = String(x.h);
+  refreshLos();
 });
 ['hA', 'hB'].forEach(function(id){ $(id).addEventListener('input', refreshLos); });
 var cv = $('chart');
