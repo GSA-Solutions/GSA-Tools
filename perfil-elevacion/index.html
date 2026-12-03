@@ -52,6 +52,8 @@ input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{o
   padding:9px 12px;font:inherit;font-size:.92rem;cursor:pointer;
 }
 .cands button:hover{border-color:var(--blue)}
+.cands button small{display:block;color:var(--dim);font-size:.8rem;margin-top:1px}
+.cands .candnote{color:var(--dim);font-size:.8rem;margin:2px 2px 0}
 .opt{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:.9rem;margin:2px 0 14px}
 .opt input{width:18px;height:18px;accent-color:var(--blue)}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -64,8 +66,26 @@ input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{o
 #msg{min-height:1.5em;margin:12px 0 0;font-size:.92rem;color:var(--dim)}
 #msg.err{color:var(--err)}
 
-.mapcard{padding:10px}
-#map{height:290px;border-radius:9px;background:#0f1419}
+.mapcard{padding:10px;position:relative}
+#map{height:clamp(380px,68vh,720px);border-radius:9px;background:#0f1419}
+@media (max-width:640px){
+  .mapcard{padding:6px}
+  #map{height:72vh;height:72svh;min-height:380px}
+}
+.mapcard.full{position:fixed;inset:0;z-index:5000;margin:0;border-radius:0;border:0;padding:0;background:var(--bg)}
+.mapcard.full #map{height:100vh;height:100dvh;border-radius:0}
+.mapcard.full .maphint{display:none}
+body.lock{overflow:hidden}
+.fsbtn{font-size:20px!important;line-height:30px!important;font-weight:700;text-decoration:none}
+.mapchip{
+  display:none;position:absolute;z-index:1100;left:10px;right:10px;bottom:max(30px,calc(env(safe-area-inset-bottom) + 20px));
+  align-items:center;justify-content:space-between;gap:10px;
+  background:rgba(24,31,38,.94);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;
+  font-size:.95rem;box-shadow:0 2px 12px rgba(0,0,0,.5);
+}
+.mapcard.full .mapchip{display:flex}
+.mapchip .btn{padding:9px 16px;font-size:.95rem;white-space:nowrap}
+.mapchip .btn[hidden]{display:none}
 .maphint{margin:8px 4px 2px;color:var(--dim);font-size:.85rem}
 .map-off{margin:0;padding:18px;color:var(--dim);font-size:.92rem}
 .leaflet-container{font-family:inherit}
@@ -101,6 +121,7 @@ input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{o
 .bases button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#10151a;font-weight:700}
 .bases button span{color:var(--dim);margin-left:4px}
 .bases button[aria-pressed="true"] span{color:#10151a}
+@media (pointer:coarse){.pin{width:34px;height:34px;font-size:15px}}
 @media (max-width:520px){.antgrid{grid-template-columns:1fr}}
 .los{border-radius:10px;padding:12px 14px;margin:0 0 14px;border:1.5px solid var(--line)}
 .los.ok{border-color:var(--green);background:rgba(98,196,138,.10)}
@@ -156,7 +177,8 @@ input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{o
 
   <section class="card mapcard" aria-label="Mapa">
     <div id="map"></div>
-    <p class="maphint" id="mapnote">Tocá el mapa para marcar A y B, y arrastrá los marcadores para moverlos.</p>
+    <div class="mapchip" id="mapchip"><span id="chipTxt"></span><button class="btn" type="button" id="chipGo" hidden>Ver perfil</button></div>
+    <p class="maphint" id="mapnote">Tocá el mapa para marcar A y B, y arrastrá los marcadores para moverlos. Con el botón ⛶ del mapa lo ves en pantalla completa.</p>
   </section>
 
   <section class="card" id="res" hidden aria-label="Resultado">
@@ -180,8 +202,8 @@ input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{o
 
   <p class="credits">
     Elevaciones: modelo Copernicus de 90 m, servidas por <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
-    (o SRTM de 30 m vía OpenTopoData si Open-Meteo no responde). Direcciones: © colaboradores de
-    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (Nominatim).
+    (o SRTM vía OpenTopoData / Open-Elevation si Open-Meteo no responde). Direcciones: © colaboradores de
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (Photon y Nominatim).
     Con 90 m de resolución, el perfil puede reflejar edificios y vegetación, y no muestra detalles más chicos.
   </p>
 </main>
@@ -264,16 +286,82 @@ function geoWait(){
   state.lastGeo = Date.now() + wait;
   return sleep(wait);
 }
-function geocode(q){
-  var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=es' +
-    ($('soloAR').checked ? '&countrycodes=ar' : '') + '&q=' + encodeURIComponent(q);
-  return fetch(url).then(function(r){
-    if (!r.ok) throw new Error('El buscador de direcciones respondió ' + r.status + '. Probá de nuevo en un momento o pegá las coordenadas.');
-    return r.json();
-  }).then(function(a){
+function fetchJSON(url, opts, tries){
+  tries = tries || 3;
+  function attempt(k){
+    var ctl = window.AbortController ? new AbortController() : null;
+    var to = ctl ? setTimeout(function(){ ctl.abort(); }, 15000) : null;
+    var o = {}, key;
+    for (key in (opts || {})) o[key] = opts[key];
+    if (ctl) o.signal = ctl.signal;
+    return fetch(url, o).then(function(r){
+      if (to) clearTimeout(to);
+      if (r.status === 429 || r.status >= 500){ var e = new Error('HTTP ' + r.status); e.retry = true; throw e; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }, function(err){
+      if (to) clearTimeout(to);
+      err.retry = true;
+      throw err;
+    }).catch(function(err){
+      if (err.retry && k < tries - 1) return sleep(900 * (k + 1)).then(function(){ return attempt(k + 1); });
+      throw err;
+    });
+  }
+  return attempt(0);
+}
+
+/* Centro de referencia: lo que se ve en el mapa (por defecto Córdoba). Los resultados cercanos salen primero. */
+function center(){
+  if (map){ var c = map.getCenter(); return { lat: c.lat, lon: c.lng }; }
+  return { lat: -31.4201, lon: -64.1888 };
+}
+var AR_BBOX = '-73.6,-55.1,-53.6,-21.7';
+function uniq(a){ return a.filter(function(x, i){ return x && a.indexOf(x) === i; }); }
+function photonLabel(pr){
+  var main = pr.name || ((pr.street || '') + (pr.housenumber ? ' ' + pr.housenumber : ''));
+  var street = pr.name && pr.street ? pr.street + (pr.housenumber ? ' ' + pr.housenumber : '') : '';
+  var parts = uniq([main, street, pr.district, pr.city || pr.town || pr.village || pr.county, pr.state]);
+  if (!$('soloAR').checked && pr.country) parts.push(pr.country);
+  return parts.join(', ');
+}
+function geocodePhoton(q){
+  var c = center();
+  var url = 'https://photon.komoot.io/api/?limit=8&lat=' + c.lat.toFixed(4) + '&lon=' + c.lon.toFixed(4) +
+    '&location_bias_scale=0.4' + ($('soloAR').checked ? '&bbox=' + AR_BBOX : '') + '&q=' + encodeURIComponent(q);
+  return fetchJSON(url, null, 2).then(function(j){
+    var out = [];
+    ((j && j.features) || []).forEach(function(f){
+      var g = f.geometry && f.geometry.coordinates, pr = f.properties || {};
+      if (!g || !isFinite(g[0]) || !isFinite(g[1])) return;
+      if ($('soloAR').checked && pr.countrycode && pr.countrycode !== 'AR') return;
+      out.push({ lat: g[1], lon: g[0], label: photonLabel(pr) });
+    });
+    return out;
+  });
+}
+function geocodeNominatim(q){
+  var c = center();
+  var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es' +
+    ($('soloAR').checked ? '&countrycodes=ar' : '') +
+    '&viewbox=' + (c.lon - 2) + ',' + (c.lat + 2) + ',' + (c.lon + 2) + ',' + (c.lat - 2) +
+    '&q=' + encodeURIComponent(q);
+  return geoWait().then(function(){ return fetchJSON(url, null, 2); }).then(function(a){
     return (Array.isArray(a) ? a : []).map(function(x){
       return { lat: parseFloat(x.lat), lon: parseFloat(x.lon), label: String(x.display_name || '') };
     }).filter(function(x){ return isFinite(x.lat) && isFinite(x.lon); });
+  });
+}
+function geocode(q){
+  return geocodePhoton(q).then(function(l){
+    return l.length ? l : geocodeNominatim(q);
+  }, function(){
+    return geocodeNominatim(q);
+  }).then(function(list){
+    var seen = {};
+    return list.filter(function(x){ var k = x.label; if (seen[k]) return false; seen[k] = 1; return true; });
+  }).catch(function(){
+    throw new Error('El buscador de direcciones no responde. Probá de nuevo en un momento, tocá el mapa o pegá las coordenadas.');
   });
 }
 
@@ -289,17 +377,36 @@ function setPoint(which, p, opts){
     else map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13));
   }
 }
-function showCands(which, list){
+function showCands(which, list, note){
   var box = $('c' + which);
   box.innerHTML = '';
+  if (note){ var n = document.createElement('div'); n.className = 'candnote'; n.textContent = note; box.appendChild(n); }
   list.forEach(function(item){
     var b = document.createElement('button');
+    var parts = String(item.label || '').split(',');
     b.type = 'button';
-    b.textContent = shortLabel(item.label) || fmtCoord(item);
+    b.textContent = (parts[0] || '').trim() || fmtCoord(item);
+    if (parts.length > 1){ var sm = document.createElement('small'); sm.textContent = parts.slice(1).join(',').trim(); b.appendChild(sm); }
     b.title = item.label;
     b.addEventListener('click', function(){ setPoint(which, item); maybeAuto(); });
     box.appendChild(b);
   });
+}
+/* Sugerencias mientras escribís */
+var sug = { A: { t: null, n: 0 }, B: { t: null, n: 0 } };
+function onType(which){
+  var s = sug[which], t = $('in' + which).value.trim();
+  clearTimeout(s.t);
+  s.n++;
+  if (t.length < 3 || parseCoords(t)){ $('c' + which).innerHTML = ''; return; }
+  var mine = s.n;
+  s.t = setTimeout(function(){
+    geocode(t).then(function(list){
+      if (mine !== s.n) return;
+      if (list.length) showCands(which, list);
+      else showCands(which, [], 'Sin resultados. Probá con calle, número y ciudad.');
+    }, function(){});
+  }, 350);
 }
 function resolve(which){
   var t = $('in' + which).value.trim();
@@ -308,19 +415,18 @@ function resolve(which){
   if (cur && cur.text === t) return Promise.resolve();
   var c = parseCoords(t);
   if (c){ setPoint(which, { lat: c.lat, lon: c.lon, label: null, text: t }); return Promise.resolve(); }
-  return geoWait().then(function(){ return geocode(t); }).then(function(list){
+  sug[which].n++;
+  return geocode(t).then(function(list){
     if (!list.length) throw new Error('No encontré «' + t + '». Probá con calle, número y ciudad, o pegá las coordenadas (por ejemplo -31.4201, -64.1888).');
-    if (list.length === 1){ setPoint(which, list[0]); return; }
-    showCands(which, list);
-    var e = new Error('Hay varios resultados para el punto ' + which + '. Elegí uno de la lista.');
-    e.soft = true;
-    throw e;
+    setPoint(which, list[0]);
+    if (list.length > 1) showCands(which, list.slice(1), 'Usé el primer resultado. Si no era ese, elegí otro:');
   });
 }
 
 /* ---------- Mapa ---------- */
 function pinIcon(which){
-  return L.divIcon({ className: '', html: '<div class="pin ' + which.toLowerCase() + '">' + which + '</div>', iconSize: [26, 26], iconAnchor: [13, 13] });
+  var z = window.matchMedia && matchMedia('(pointer:coarse)').matches ? 34 : 26;
+  return L.divIcon({ className: '', html: '<div class="pin ' + which.toLowerCase() + '">' + which + '</div>', iconSize: [z, z], iconAnchor: [z / 2, z / 2] });
 }
 function syncPins(){
   if (!map) return;
@@ -338,18 +444,81 @@ function syncPins(){
   });
   if (line){ map.removeLayer(line); line = null; }
   if (state.A && state.B) line = L.polyline([[state.A.lat, state.A.lon], [state.B.lat, state.B.lon]], { color: '#c8915a', weight: 3, opacity: .95 }).addTo(map);
+  chipUpdate();
 }
+
+/* Pantalla completa del mapa (funciona también en iPhone: es una capa que ocupa toda la pantalla) */
+var full = false, fsLink = null;
+function chipUpdate(){
+  var t, go = $('chipGo');
+  if (!$('chipTxt')) return;
+  if (state.msgText) t = state.msgText;
+  else if (state.busy) t = 'Calculando…';
+  else if (!state.A) t = 'Tocá el mapa para marcar A';
+  else if (!state.B) t = 'Tocá el mapa para marcar B';
+  else if (state.prof) t = 'A → B: ' + fmtDist(state.prof.total) + ' · ' + nf0.format(state.prof.min) + ' a ' + nf0.format(state.prof.max) + ' m';
+  else t = 'Arrastrá A o B para calcular';
+  $('chipTxt').textContent = t;
+  go.hidden = !(state.prof && state.A && state.B && !state.busy);
+}
+function applyFull(on){
+  full = on;
+  $('map').parentNode.classList.toggle('full', on);
+  document.body.classList.toggle('lock', on);
+  if (fsLink){
+    fsLink.innerHTML = on ? '✕' : '⛶';
+    fsLink.title = on ? 'Cerrar pantalla completa' : 'Mapa en pantalla completa';
+    fsLink.setAttribute('aria-label', fsLink.title);
+  }
+  chipUpdate();
+  setTimeout(function(){
+    map.invalidateSize();
+    if (state.A && state.B) map.fitBounds([[state.A.lat, state.A.lon], [state.B.lat, state.B.lon]], { padding: [60, 60] });
+  }, 80);
+}
+function setFull(on){
+  if (on === full) return;
+  if (on){
+    try { history.pushState({ gsaMap: 1 }, ''); } catch (e) {}
+    applyFull(true);
+  } else if (history.state && history.state.gsaMap){
+    history.back();
+  } else {
+    applyFull(false);
+  }
+}
+window.addEventListener('popstate', function(){ if (full) applyFull(false); });
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && full) setFull(false); });
 function initMap(){
   if (!window.L){
     $('map').outerHTML = '<p class="map-off">No pude cargar el mapa (revisá la conexión). Podés seguir escribiendo direcciones o coordenadas.</p>';
     document.querySelector('.maphint').hidden = true;
     return;
   }
-  map = L.map('map').setView([-31.4201, -64.1888], 11);
+  map = L.map('map', { tap: false }).setView([-31.4201, -64.1888], 11);
   var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'strict-origin-when-cross-origin' });
   var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imágenes © Esri' });
   sat.addTo(map);
   L.control.layers({ 'Satélite': sat, 'Mapa': osm }, null, { position: 'topright' }).addTo(map);
+  var FS = L.Control.extend({
+    onAdd: function(){
+      var c = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+      fsLink = L.DomUtil.create('a', 'fsbtn', c);
+      fsLink.href = '#';
+      fsLink.setAttribute('role', 'button');
+      fsLink.innerHTML = '⛶';
+      fsLink.title = 'Mapa en pantalla completa';
+      fsLink.setAttribute('aria-label', fsLink.title);
+      L.DomEvent.disableClickPropagation(c);
+      L.DomEvent.on(fsLink, 'click', function(ev){ L.DomEvent.stop(ev); setFull(!full); });
+      return c;
+    }
+  });
+  new FS({ position: 'topleft' }).addTo(map);
+  $('chipGo').addEventListener('click', function(){
+    setFull(false);
+    setTimeout(function(){ $('res').scrollIntoView({ block: 'start' }); }, 250);
+  });
   var cambiado = false;
   osm.on('tileerror', function(){
     if (cambiado || !map.hasLayer(osm)) return;
@@ -370,21 +539,25 @@ function initMap(){
 function elevOpenMeteo(ch){
   var url = 'https://api.open-meteo.com/v1/elevation?latitude=' + ch.map(function(p){ return p.lat.toFixed(5); }).join(',') +
     '&longitude=' + ch.map(function(p){ return p.lon.toFixed(5); }).join(',');
-  return fetch(url).then(function(r){
-    if (!r.ok) throw new Error('Open-Meteo respondió ' + r.status);
-    return r.json();
-  }).then(function(j){
-    if (!j || !Array.isArray(j.elevation) || j.elevation.length !== ch.length) throw new Error('Respuesta inesperada de Open-Meteo');
+  return fetchJSON(url, null, 3).then(function(j){
+    if (!j || !Array.isArray(j.elevation) || j.elevation.length !== ch.length) throw new Error('respuesta inesperada');
     return j.elevation.map(function(v){ return typeof v === 'number' ? v : null; });
   });
 }
 function elevTopo(ch){
   var url = 'https://api.opentopodata.org/v1/srtm30m?locations=' + ch.map(function(p){ return p.lat.toFixed(5) + ',' + p.lon.toFixed(5); }).join('|');
-  return fetch(url).then(function(r){
-    if (!r.ok) throw new Error('OpenTopoData respondió ' + r.status);
-    return r.json();
-  }).then(function(j){
-    if (!j || !Array.isArray(j.results) || j.results.length !== ch.length) throw new Error('Respuesta inesperada de OpenTopoData');
+  return fetchJSON(url, null, 3).then(function(j){
+    if (!j || !Array.isArray(j.results) || j.results.length !== ch.length) throw new Error('respuesta inesperada');
+    return j.results.map(function(x){ return x && typeof x.elevation === 'number' ? x.elevation : null; });
+  });
+}
+function elevOpenElev(ch){
+  return fetchJSON('https://api.open-elevation.com/api/v1/lookup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ locations: ch.map(function(p){ return { latitude: +p.lat.toFixed(5), longitude: +p.lon.toFixed(5) }; }) })
+  }, 2).then(function(j){
+    if (!j || !Array.isArray(j.results) || j.results.length !== ch.length) throw new Error('respuesta inesperada');
     return j.results.map(function(x){ return x && typeof x.elevation === 'number' ? x.elevation : null; });
   });
 }
@@ -398,14 +571,26 @@ function getElev(pts){
            .then(function(){ return fn(ch); })
            .then(function(v){ out = out.concat(v); });
     });
-    return p.then(function(){ return out; });
+    return p.then(function(){
+      if (out.every(function(x){ return x === null; })) throw new Error('sin datos para la zona');
+      return out;
+    });
   }
-  return run(elevOpenMeteo, 0).then(function(v){ return { values: v, src: 'Open-Meteo (90 m)' }; }).catch(function(){
-    msg('Open-Meteo no respondió; probando con otro servicio…');
-    return run(elevTopo, 1100).then(function(v){ return { values: v, src: 'OpenTopoData SRTM (30 m)' }; });
-  }).catch(function(){
-    throw new Error('No pude obtener las elevaciones. Revisá la conexión y probá de nuevo en un momento.');
-  });
+  var provs = [
+    { name: 'Open-Meteo (90 m)', fn: elevOpenMeteo, delay: 300 },
+    { name: 'OpenTopoData SRTM (30 m)', fn: elevTopo, delay: 1100 },
+    { name: 'Open-Elevation (90 m)', fn: elevOpenElev, delay: 600 }
+  ];
+  function tryProv(k, errs){
+    if (k >= provs.length) return Promise.reject(new Error('No pude obtener las elevaciones (' + errs.join('; ') + '). Probá de nuevo en un momento.'));
+    var pv = provs[k];
+    if (k) msg('Probando con ' + pv.name.split(' (')[0] + '…');
+    return run(pv.fn, pv.delay).then(function(v){ return { values: v, src: pv.name }; }, function(e){
+      errs.push(pv.name.split(' (')[0] + ': ' + ((e && e.message) || 'error'));
+      return tryProv(k + 1, errs);
+    });
+  }
+  return tryProv(0, []);
 }
 function fillGaps(v){
   var out = v.slice(), i, last = null;
@@ -421,25 +606,36 @@ function msg(t, isErr){
   var m = $('msg');
   m.textContent = t || '';
   m.className = isErr ? 'err' : '';
+  state.msgText = t || '';
+  chipUpdate();
 }
 function setBusy(b){
   state.busy = b;
   $('go').disabled = b;
   $('go').textContent = b ? 'Calculando…' : 'Calcular perfil';
+  chipUpdate();
 }
-function maybeAuto(){ if (state.A && state.B) calcular(false); }
+var autoTimer = null;
+function maybeAuto(){
+  if (!(state.A && state.B)) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(function(){ calcular(false); }, 400);
+}
 
 function calcular(scroll){
-  if (state.busy) return;
+  clearTimeout(autoTimer);
+  if (state.busy){ state.again = true; return; }
   setBusy(true);
   msg('');
   resolve('A').then(function(){ return resolve('B'); }).then(perfil).then(function(){
     setBusy(false);
     msg('');
-    if (scroll) $('res').scrollIntoView({ block: 'start' });
+    if (scroll && !full) $('res').scrollIntoView({ block: 'start' });
+    if (state.again){ state.again = false; calcular(false); }
   }, function(e){
     setBusy(false);
     msg(e && e.message ? e.message : 'Algo falló. Probá de nuevo.', !(e && e.soft));
+    if (state.again){ state.again = false; calcular(false); }
   });
 }
 
@@ -479,6 +675,7 @@ function showResult(){
   computeLos(p);
   showLos();
   draw();
+  chipUpdate();
 }
 
 /* ---------- Vista libre (opcional) ---------- */
@@ -738,6 +935,7 @@ $('go').addEventListener('click', function(){ calcular(true); });
 $('swap').addEventListener('click', invertir);
 $('csv').addEventListener('click', descargarCSV);
 ['A', 'B'].forEach(function(w){
+  $('in' + w).addEventListener('input', function(){ onType(w); });
   $('in' + w).addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); calcular(true); } });
 });
 Array.prototype.forEach.call(document.querySelectorAll('[data-loc]'), function(b){
